@@ -4,31 +4,56 @@
 
 document.head.append(E('style', {'type': 'text/css'},
 `
-.cpu-status-view-mode-entry {
-	display: inline-block;
-	cursor: pointer;
-	margin: 2px 4px 2px 0 !important;
-	padding: 3px 5px;
-	border: 1px solid;
-	border-color: transparent;
-	-webkit-border-radius: 4px;
-	-moz-border-radius: 4px;
-	border-radius: 4px;
-	opacity: 0.7;
-	background-color: rgba(100 100 100 / 0.2);
+.cpu-status-switch {
+	--sw-off: #616161; --sw-off-hover: #575757; --sw-off-press: #4d4d4d;
+	--sw-on: #0f6cbd;  --sw-on-hover: #115ea3;  --sw-on-press: #0f548c;
+	--sw-thumb-on: #fff; --sw-focus: #000;
+	--sw-ease: cubic-bezier(.33, 0, .67, 1);
+	position: relative; display: inline-flex; align-items: center;
+	width: auto; float: none; margin: 0 0 1em; padding: 0;
+	font-weight: normal; cursor: pointer; user-select: none;
 }
-.cpu-status-view-mode-entry:hover {
-	opacity: 0.9;
+.cpu-status-switch-dark {
+	--sw-off: #adadad; --sw-off-hover: #bdbdbd; --sw-off-press: #b3b3b3;
+	--sw-on: #479ef5;  --sw-on-hover: #62abf5;  --sw-on-press: #2886de;
+	--sw-thumb-on: #242424; --sw-focus: #fff;
 }
-.cpu-status-view-mode-entry:active {
-	opacity: 1.0;
+/* the invisible input covers the whole switch, without any checkbox style of the theme */
+.cpu-status-switch-input {
+	position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+	margin: 0; padding: 0; opacity: 0; z-index: 1; cursor: inherit;
+	-webkit-appearance: none; appearance: none;
 }
-.cpu-status-view-mode-entry-checked {
-	border: 1px solid;
-	opacity: 1.0;
+.cpu-status-switch-track {
+	position: relative; flex-shrink: 0; box-sizing: border-box;
+	width: 40px; height: 20px; border-radius: 9999px;
+	border: 1px solid var(--sw-off); background: transparent;
+	transition: background-color .2s var(--sw-ease), border-color .2s var(--sw-ease);
 }
-.cpu-status-view-mode-entry-checked:hover {
-	opacity: 1.0;
+.cpu-status-switch-track::after {
+	content: ''; position: absolute; top: 2px; left: 2px;
+	width: 14px; height: 14px; border-radius: 50%; background: var(--sw-off);
+	transition: transform .2s var(--sw-ease), background-color .2s var(--sw-ease);
+}
+.cpu-status-switch-label { padding-left: 8px; line-height: 20px; }
+.cpu-status-switch:hover  .cpu-status-switch-track { border-color: var(--sw-off-hover); }
+.cpu-status-switch:hover  .cpu-status-switch-track::after { background: var(--sw-off-hover); }
+.cpu-status-switch:active .cpu-status-switch-track { border-color: var(--sw-off-press); }
+.cpu-status-switch:active .cpu-status-switch-track::after { background: var(--sw-off-press); }
+.cpu-status-switch-input:checked + .cpu-status-switch-track {
+	background: var(--sw-on); border-color: transparent;
+}
+.cpu-status-switch-input:checked + .cpu-status-switch-track::after {
+	background: var(--sw-thumb-on); transform: translateX(20px);
+}
+.cpu-status-switch:hover  .cpu-status-switch-input:checked + .cpu-status-switch-track { background: var(--sw-on-hover); }
+.cpu-status-switch:active .cpu-status-switch-input:checked + .cpu-status-switch-track { background: var(--sw-on-press); }
+/* the focus ring only for the keyboard */
+.cpu-status-switch-input:focus-visible + .cpu-status-switch-track {
+	outline: 2px solid var(--sw-focus); outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+	.cpu-status-switch-track, .cpu-status-switch-track::after { transition: none; }
 }
 .cpu-status-pie {
 	padding-bottom: 18px;
@@ -44,6 +69,7 @@ document.head.append(E('style', {'type': 'text/css'},
 }
 
 .cpu-status-pie-item {
+	position: relative;
 	width: 116px;
 	text-align: center;
 }
@@ -135,10 +161,33 @@ document.head.append(E('style', {'type': 'text/css'},
 	height: 9px;
 	border-radius: 2px;
 }
+/* shown instead of the load while it is being calculated: the letters rise one after the other */
+.cpu-status-pie-loading {
+	position: absolute;
+	left: 0;
+	right: 0;
+	display: flex;
+	justify-content: center;
+	line-height: 1;
+	letter-spacing: .01em;
+	transform: translateY(-.88em);
+	pointer-events: none;
+}
+.cpu-status-pie-loading span {
+	animation: cpu-status-pie-rise 1.8s cubic-bezier(.3, .7, .3, 1) calc(var(--i) * .126s - 1.8s) infinite;
+}
+@keyframes cpu-status-pie-rise {
+	0%, 50%, 100% { transform: translateY(0); opacity: .4; }
+	20% { transform: translateY(-22%); opacity: 1; }
+	32% { transform: translateY(4%); opacity: .85; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.cpu-status-pie-loading span { animation: none; }
+}
 .cpu-status-pie-big {
 	width: auto;
 }
-.cpu-status-pie-big svg .cpu-status-pie-num {
+.cpu-status-pie-big .cpu-status-pie-num {
 	font-size: 20px;
 }
 .cpu-status-pie-big svg .cpu-status-pie-name {
@@ -192,23 +241,25 @@ document.head.append(E('style', {'type': 'text/css'},
 }
 `));
 
-// Shift the card content so that the text of the first view mode entry (and the
-// list of the parameters below the rings) starts exactly where the text of the card title starts, in any
-// theme. Done once the node is in the page and measurable.
-let alignMargin = null;
-function alignWithTitle(root, tries) {
+// The card is rebuilt on every refresh and is only put into the page after
+// render() has returned: fn is run once the node is in the page and measurable.
+function whenConnected(node, fn, tries) {
 	tries = tries || 0;
-	// The card is rebuilt on every refresh: apply the last known shift at once so
-	// the content does not jump, and only re-measure afterwards.
-	if(tries === 0 && alignMargin !== null) {
-		root.style.marginLeft = alignMargin + 'px';
-		root.style.setProperty('--cpu-pie-shift', alignMargin + 'px');
-	};
-	let chip = root.querySelector('.cpu-status-view-mode-entry');
-	if(!root.isConnected || !chip) {
-		if(tries < 40) setTimeout(() => alignWithTitle(root, tries + 1), 50);
-		return;
-	};
+	if(node.isConnected) fn();
+	else if(tries < 40) setTimeout(() => whenConnected(node, fn, tries + 1), 50);
+}
+
+// Shift the card content so that the switch (and the list of the parameters
+// below the rings) starts exactly where the text of the card title starts, in
+// any theme. The last shift is applied at once to every rebuilt card, so that
+// the content does not jump, and only re-measured afterwards.
+let alignMargin = null;
+function shiftCard(root, px) {
+	alignMargin = px;
+	root.style.marginLeft = px + 'px';
+	root.style.setProperty('--cpu-pie-shift', px + 'px');
+}
+function alignWithTitle(root, anchor) {
 	let title = null;
 	for(let n = root.parentElement; n && !title; n = n.parentElement) {
 		title = Array.from(n.children).find(c =>
@@ -217,15 +268,42 @@ function alignWithTitle(root, tries) {
 	if(!title) return;
 	let range = document.createRange();
 	range.selectNodeContents(title);
-	let titleLeft = range.getBoundingClientRect().left;
-	let cs        = getComputedStyle(chip);
-	let textLeft  = chip.getBoundingClientRect().left +
-		parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
-	let current   = parseFloat(root.style.marginLeft) || 0;
-	let delta     = titleLeft - textLeft;
-	if(Math.abs(delta) > 0.5) root.style.marginLeft = (current + delta) + 'px';
-	alignMargin = parseFloat(root.style.marginLeft) || 0;
-	root.style.setProperty('--cpu-pie-shift', alignMargin + 'px');
+	let delta = range.getBoundingClientRect().left - anchor.getBoundingClientRect().left;
+	if(Math.abs(delta) > 0.5) shiftCard(root, (alignMargin || 0) + delta);
+}
+
+// Colors of the switch: found once, then applied at once to every rebuilt card
+// (otherwise the colors would change with a transition on every refresh).
+let switchDark = null;
+
+// Text color and a solid background color of the page behind the element, and
+// whether the theme is dark (light text), so that the magnifier and the switch
+// look right in any theme.
+function parseColor(str) {
+	if(!/^rgba?\(/.test(str || '')) return null;
+	let m = str.match(/[\d.]+/g);
+	if(!m || m.length < 3) return null;
+	return [ Number(m[0]), Number(m[1]), Number(m[2]), (m.length > 3) ? Number(m[3]) : 1 ];
+}
+function themeColors(el) {
+	let text = parseColor(getComputedStyle(el).color) || [ 0, 0, 0, 1 ];
+	let luma = (0.299 * text[0] + 0.587 * text[1] + 0.114 * text[2]) / 255;
+	let bg   = (luma > 0.5) ? [ 30, 30, 30 ] : [ 255, 255, 255 ];
+	let layers = [];
+	for(let n = el; n && n.nodeType === 1; n = n.parentElement) {
+		let c = parseColor(getComputedStyle(n).backgroundColor);
+		if(c && c[3] > 0) layers.push(c);
+		if(c && c[3] >= 1) break;
+	};
+	for(let i = layers.length - 1; i >= 0; i--) {
+		let a = layers[i][3];
+		bg = bg.map((v, j) => v * (1 - a) + layers[i][j] * a);
+	};
+	return {
+		bg  : `rgb(${bg.map(v => Math.round(v)).join(',')})`,
+		text: `rgb(${text.slice(0, 3).join(',')})`,
+		dark: (luma > 0.5),
+	};
 }
 
 // Rings used by both views. Only the busy part of a ring is drawn (idle is
@@ -327,19 +405,29 @@ const pie = {
 		el.textContent = text;
 		return el;
 	},
-	// rows: null while the load is being calculated. The slices are separated by
-	// a small gap.
+	//	rows: null while the load is being calculated: no load in the middle then
+	// (see makeLoading). The slices are separated by a small gap.
 	makeDonut(geo, name, rows, loadAvg) {
 		let M   = geo.size / 2;
 		let svg = this.makeSvg(geo.size);
 		this.drawRing(svg, M, geo.radius, geo.width, rows || [], [ 1.2, 2.2, 0.6 ]);
-		if(rows) this.attachLens(svg, rows, geo);
-		svg.append(
-			this.svgText('cpu-status-pie-num', M, M + geo.numDy,
-				(rows && !isNaN(loadAvg)) ? loadAvg + '%' : '-'),
-			this.svgText('cpu-status-pie-name', M, M + geo.nameDy, name)
-		);
+		svg.append(this.svgText('cpu-status-pie-name', M, M + geo.nameDy, name));
+		if(rows) {
+			this.attachLens(svg, rows, geo);
+			svg.append(this.svgText('cpu-status-pie-num', M, M + geo.numDy,
+				(isNaN(loadAvg)) ? '-' : loadAvg + '%'));
+		};
 		return svg;
+	},
+	// In place of the load while it is being calculated: "Loading" with letters
+	// rising one after the other, in the font of the load, its baseline where
+	// the baseline of the load is.
+	makeLoading(geo) {
+		return E('div', {
+			'class'      : 'cpu-status-pie-loading cpu-status-pie-num',
+			'style'      : 'top:' + (geo.size / 2 + geo.numDy) + 'px',
+			'aria-hidden': 'true',
+		}, Array.from('Loading').map((c, i) => E('span', { 'style': '--i:' + i }, c)));
 	},
 	// A value in %: one decimal place, 100 without
 	pct(value) {
@@ -384,12 +472,14 @@ const pie = {
 	// that both views are equally high). rows: null while the load is being
 	// calculated.
 	makeItem(big, name, rows, loadAvg) {
+		let geo = (big) ? this.big : this.small;
 		return E('div', {
 				'class': 'cpu-status-pie-item' + ((big) ? ' cpu-status-pie-big' : ''),
 				'title': (rows) ? '' : _('Calculating') + '...',
 			},
 			[
-				this.makeDonut((big) ? this.big : this.small, name, rows, loadAvg),
+				this.makeDonut(geo, name, rows, loadAvg),
+				(rows) ? null : this.makeLoading(geo),
 				(big) ? null : this.makeTop(rows),
 			].filter(e => e)
 		);
@@ -422,33 +512,6 @@ const pie = {
 		window.addEventListener('blur', hide);
 		window.addEventListener('scroll', schedule, true);
 		setInterval(() => { if(this.pointer) this.update(); }, 100);
-	},
-	parseColor(str) {
-		if(!/^rgba?\(/.test(str || '')) return null;
-		let m = str.match(/[\d.]+/g);
-		if(!m || m.length < 3) return null;
-		return [ Number(m[0]), Number(m[1]), Number(m[2]), (m.length > 3) ? Number(m[3]) : 1 ];
-	},
-	// Text color and a solid background color of the page behind the element,
-	// so the magnifier looks right in any theme (light or dark).
-	themeColors(el) {
-		let text = this.parseColor(getComputedStyle(el).color) || [ 0, 0, 0, 1 ];
-		let luma = (0.299 * text[0] + 0.587 * text[1] + 0.114 * text[2]) / 255;
-		let bg   = (luma > 0.5) ? [ 30, 30, 30 ] : [ 255, 255, 255 ];
-		let layers = [];
-		for(let n = el; n && n.nodeType === 1; n = n.parentElement) {
-			let c = this.parseColor(getComputedStyle(n).backgroundColor);
-			if(c && c[3] > 0) layers.push(c);
-			if(c && c[3] >= 1) break;
-		};
-		for(let i = layers.length - 1; i >= 0; i--) {
-			let a = layers[i][3];
-			bg = bg.map((v, j) => v * (1 - a) + layers[i][j] * a);
-		};
-		return {
-			bg  : `rgb(${bg.map(v => Math.round(v)).join(',')})`,
-			text: `rgb(${text.slice(0, 3).join(',')})`,
-		};
 	},
 	getLens() {
 		if(!this.lens) {
@@ -526,7 +589,7 @@ const pie = {
 		let { Rz, Mz } = this.zoomGeometry(info.geo);
 
 		if(!lens.shown) {
-			let theme = this.themeColors(hit.svg);
+			let theme = themeColors(hit.svg);
 			lens.glass.style.background   = theme.bg;
 			lens.caption.style.background = theme.bg;
 			lens.caption.style.color      = theme.text;
@@ -712,48 +775,60 @@ return baseclass.extend({
 		if(this.availableViewModes[this.viewMode] === undefined) this.viewMode = 0;
 
 		let cpuLoadArray = this.calcCPULoad(cpuStatArray);
-		let cpuTable = this.makeCPUTable(cpuLoadArray);
+		let modes        = this.availableViewModes;
+		let cpuTable     = null;
+		let sw = null, input, track, label;
 
-		let viewModeSelectFunc = value => {
+		let select = value => {
+			value = Number(value);
 			this.saveSettingsToLocalStorage(value);
 			this.viewMode = value;
-			viewModeEntries.forEach(i => {
-				i.classList.remove('cpu-status-view-mode-entry-checked');
-			});
-			viewModeEntries[value].classList.add('cpu-status-view-mode-entry-checked');
+			if(sw) {
+				input.checked     = (value == 1);
+				label.textContent = modes[value][1];
+			};
 			let newTable = this.makeCPUTable(cpuLoadArray);
-			cpuTable.replaceWith(newTable);
+			if(cpuTable) cpuTable.replaceWith(newTable);
 			cpuTable = newTable;
 		};
 
-		let viewModeSelectOnClick = ev => {
-			viewModeSelectFunc(ev.target.dataset.value);
-			ev.target.blur();
+		// The view mode switch: off is the detailed load, on is the detailed
+		// load of each CPU. None for a single-core CPU.
+		if(modes[1] !== undefined) {
+			input = E('input', {
+				'type'      : 'checkbox',
+				'role'      : 'switch',
+				'class'     : 'cpu-status-switch-input',
+				'aria-label': modes[1][1],
+				'change'    : ev => select(ev.target.checked ? 1 : 0),
+			});
+			track = E('span', { 'class': 'cpu-status-switch-track', 'aria-hidden': 'true' });
+			label = E('span', { 'class': 'cpu-status-switch-label' });
+			sw    = E('label', {
+				'class': 'cpu-status-switch' + ((switchDark) ? ' cpu-status-switch-dark' : ''),
+			}, [ input, track, label ]);
 		};
 
-		let viewModeEntries = [];
-
-		for(let [i, v] of Object.entries(this.availableViewModes)) {
-			viewModeEntries.push(
-				E('span', {
-					'class'     : 'cpu-status-view-mode-entry',
-					'data-value': i,
-					'click'     : viewModeSelectOnClick,
-				}, v[1])
-			);
-		};
-
-		viewModeSelectFunc(this.viewMode);
+		select(this.viewMode);
 
 		this.lastStatArray = cpuStatArray;
 
-		let root = E('div', { 'class': 'cbi-section' }, [
-			E('div', { 'style': 'margin-bottom:1em' },
-				viewModeEntries
-			),
-			cpuTable,
-		]);
-		alignWithTitle(root);
+		let root = E('div', { 'class': 'cbi-section' }, [ sw, cpuTable ].filter(e => e));
+		if(alignMargin !== null) shiftCard(root, alignMargin);
+		if(sw) {
+			// The old card is still in the page: if its switch has the keyboard
+			// focus, the switch of the new card gets it.
+			let focused = !!document.activeElement &&
+				document.activeElement.classList.contains('cpu-status-switch-input');
+			whenConnected(root, () => {
+				if(switchDark === null) {
+					switchDark = themeColors(sw).dark;
+					sw.classList.toggle('cpu-status-switch-dark', switchDark);
+				};
+				alignWithTitle(root, track);
+				if(focused) input.focus({ preventScroll: true });
+			});
+		};
 		return root;
 	},
 });

@@ -6,7 +6,7 @@ document.head.append(E('style', {'type': 'text/css'},
 `
 .cpu-status-switch {
 	--sw-off: #616161; --sw-off-hover: #575757; --sw-off-press: #4d4d4d;
-	--sw-on: #0f6cbd;  --sw-on-hover: #115ea3;  --sw-on-press: #0f548c;
+	--sw-on: #0f6cbd;
 	--sw-thumb-on: #fff; --sw-focus: #000;
 	--sw-ease: cubic-bezier(.33, 0, .67, 1);
 	position: relative; display: inline-flex; align-items: center;
@@ -15,7 +15,7 @@ document.head.append(E('style', {'type': 'text/css'},
 }
 .cpu-status-switch-dark {
 	--sw-off: #adadad; --sw-off-hover: #bdbdbd; --sw-off-press: #b3b3b3;
-	--sw-on: #479ef5;  --sw-on-hover: #62abf5;  --sw-on-press: #2886de;
+	--sw-on: #479ef5;
 	--sw-thumb-on: #242424; --sw-focus: #fff;
 }
 /* the invisible input covers the whole switch, without any checkbox style of the theme */
@@ -46,8 +46,8 @@ document.head.append(E('style', {'type': 'text/css'},
 .cpu-status-switch-input:checked + .cpu-status-switch-track::after {
 	background: var(--sw-thumb-on); transform: translateX(20px);
 }
-.cpu-status-switch:hover  .cpu-status-switch-input:checked + .cpu-status-switch-track { background: var(--sw-on-hover); }
-.cpu-status-switch:active .cpu-status-switch-input:checked + .cpu-status-switch-track { background: var(--sw-on-press); }
+.cpu-status-switch:hover  .cpu-status-switch-input:checked + .cpu-status-switch-track { filter: brightness(.92); }
+.cpu-status-switch:active .cpu-status-switch-input:checked + .cpu-status-switch-track { filter: brightness(.84); }
 /* the focus ring only for the keyboard */
 .cpu-status-switch-input:focus-visible + .cpu-status-switch-track {
 	outline: 2px solid var(--sw-focus); outline-offset: 2px;
@@ -275,6 +275,40 @@ function alignWithTitle(root, anchor) {
 // Colors of the switch: found once, then applied at once to every rebuilt card
 // (otherwise the colors would change with a transition on every refresh).
 let switchDark = null;
+let switchAccent = null;
+
+// The accent color of the theme. Themes name their CSS variables differently,
+// so it is read from an action button styled by the theme itself: from its
+// background or, if that has no hue (outlined buttons), from its border.
+// Returns null if neither has one (the default colors are kept then).
+function themeAccent(parent) {
+	let btn = E('button', {
+		'class': 'cbi-button cbi-button-action',
+		'style': 'position:absolute; visibility:hidden; transition:none',
+		'aria-hidden': 'true',
+	});
+	parent.append(btn);
+	let style  = getComputedStyle(btn);
+	let bg     = style.backgroundColor;
+	let border = style.borderTopColor;
+	let text   = style.color;
+	btn.remove();
+	let colored = str => {
+		let c = parseColor(str);
+		return !!c && c[3] > 0.5 &&
+			Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) > 40;
+	};
+	if(colored(bg))     return { color: bg, thumb: text };
+	if(colored(border)) return { color: border, thumb: null };
+	return null;
+}
+function paintSwitch(sw) {
+	sw.classList.toggle('cpu-status-switch-dark', !!switchDark);
+	if(switchAccent) {
+		sw.style.setProperty('--sw-on', switchAccent.color);
+		if(switchAccent.thumb) sw.style.setProperty('--sw-thumb-on', switchAccent.thumb);
+	};
+}
 
 // Text color and a solid background color of the page behind the element, and
 // whether the theme is dark (light text), so that the magnifier and the switch
@@ -805,8 +839,9 @@ return baseclass.extend({
 			track = E('span', { 'class': 'cpu-status-switch-track', 'aria-hidden': 'true' });
 			label = E('span', { 'class': 'cpu-status-switch-label' });
 			sw    = E('label', {
-				'class': 'cpu-status-switch' + ((switchDark) ? ' cpu-status-switch-dark' : ''),
+				'class': 'cpu-status-switch',
 			}, [ input, track, label ]);
+			paintSwitch(sw);
 		};
 
 		select(this.viewMode);
@@ -823,7 +858,8 @@ return baseclass.extend({
 			whenConnected(root, () => {
 				if(switchDark === null) {
 					switchDark = themeColors(sw).dark;
-					sw.classList.toggle('cpu-status-switch-dark', switchDark);
+					switchAccent = themeAccent(root);
+					paintSwitch(sw);
 				};
 				alignWithTitle(root, track);
 				if(focused) input.focus({ preventScroll: true });
